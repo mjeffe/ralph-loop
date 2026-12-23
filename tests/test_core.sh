@@ -477,6 +477,13 @@ test_managed_files_in_sync() {
     installer_files=$(extract_managed_files "$RALPH_DIR/install.sh")
     updater_files=$(extract_managed_files "$RALPH_DIR/update.sh")
     assert_eq "MANAGED_FILES arrays match" "$installer_files" "$updater_files"
+
+    # Every help topic must ship, or 'ralph help <topic>' fails in installed projects
+    local help_file
+    for help_file in "$RALPH_DIR"/lib/help/*.txt; do
+        assert_contains "MANAGED_FILES ships ${help_file#"$RALPH_DIR"/}" \
+            "lib/help/$(basename "$help_file")" "$installer_files"
+    done
 }
 
 test_adhoc_prompts_single_exit_signal() {

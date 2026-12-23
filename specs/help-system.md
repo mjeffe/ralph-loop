@@ -20,6 +20,7 @@ ralph help prompt           # Ad-hoc prompts: custom loop workflows
 ralph help sandbox          # Sandbox lifecycle: setup, daily workflow, troubleshooting
 ralph help align-specs      # Updating target-state specs after process migrations
 ralph help retro            # Post-cycle retrospective guidance
+ralph help update           # Updating ralph: what changes, conflicts, next steps
 ```
 
 `ralph --help` and `ralph -h` show the short CLI usage message with a pointer to
@@ -178,6 +179,26 @@ The troubleshooting section should include an entry like:
     SANDBOX_NAME is auto-derived from the checkout path to avoid collisions.
     Override it in .ralph/sandbox/.env if the auto-generated name is not suitable.
 ```
+
+### `ralph help update`
+
+Cover:
+- What `ralph update` does (fetch the latest upstream, keep customizations) and
+  `ralph version` to see the installed commit; every commit to main is a release,
+  with the GitHub commit log as the change history
+- When to update; each project updates separately; needs network and a git repo
+- What it changes: managed files updated, user-edited ones three-way merged;
+  `implementation_plan.md`, `logs/`, generated sandbox files, and everything
+  outside `.ralph/` untouched (see `updater.md` File Classification)
+- The per-file status lines (`done`, `done (merged)`, `done (new file)`,
+  `CONFLICT`, `SKIPPED`) and what to do about `.upstream` files
+- After updating: resolve conflicts, commit `.ralph/` including `.originals/`, run
+  `ralph sandbox up` to rebuild the base image
+- Update ralph before following migration steps written for a newer version
+
+`ralph help overview` lists `ralph update` in its modes and mentions it in getting
+started, and the `ralph help sandbox` troubleshooting section points to
+`ralph help update`.
 
 ### `ralph help retro`
 

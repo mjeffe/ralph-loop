@@ -136,12 +136,15 @@ TROUBLESHOOTING
   Base image out of date?
     The base image is auto-refreshed on every "ralph sandbox up", so changes
     from "ralph update" take effect automatically — no manual rebuild needed.
+    "ralph update" never changes the generated sandbox files; see
+    "ralph help update".
 
   "does not map ralph-sandbox-base" error?
     Each project builds its own base image, tagged <SANDBOX_NAME>-base, so
     projects on one Docker host cannot overwrite each other's base. Sandboxes
     generated before this change need two lines under services.app.build in
-    .ralph/sandbox/docker-compose.yml (requires Docker Compose 2.17+):
+    .ralph/sandbox/docker-compose.yml (requires Docker Compose 2.17+). Run
+    "ralph update" first; an older ralph does not build <SANDBOX_NAME>-base:
 
       additional_contexts:
         ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base

@@ -1,0 +1,68 @@
+RALPH UPDATE
+============
+
+'ralph update' brings this project's .ralph/ installation up to the latest
+upstream ralph-loop version. It keeps your customizations: files you have
+edited are merged, not overwritten.
+
+  ralph version    Show the installed version (an upstream commit hash)
+  ralph update     Update to the latest upstream version
+
+Ralph has no release cycle; every commit to ralph-loop's main branch is a
+release. See what changed since your version at:
+
+  https://github.com/mjeffe/ralph-loop/commits/main
+
+WHEN TO UPDATE
+--------------
+
+  - Periodically, to pick up fixes and improvements
+  - When a ralph-loop fix or feature you need has landed on main
+
+Update each project separately: every project has its own .ralph/ and its
+own version. The update needs network access to GitHub and runs from the
+project root (a git repository).
+
+WHAT IT CHANGES
+---------------
+
+  Updated     Ralph's own files: the ralph script, lib/, agents/, prompts/,
+              help, config, and sandbox-preferences.sh
+  Merged      Any of those files you edited. Your edits and the upstream
+              changes are combined with a three-way merge
+  Untouched   implementation_plan.md, logs/, and generated sandbox files
+              (.ralph/sandbox/: Dockerfile, docker-compose.yml,
+              entrypoint.sh, .env), plus everything outside .ralph/
+              (specs/, AGENTS.md, your code)
+
+Each changed file prints a status line:
+
+  done                  Replaced with the new version
+  done (merged)         Your edits and the upstream changes merged cleanly
+  done (new file)       Added by this version
+  CONFLICT              Your edits and the upstream changes overlap. The file
+                        now has git-style conflict markers, and the clean
+                        upstream version is saved next to it as <file>.upstream
+  SKIPPED (...)         Ralph had no merge base for your edited file and left
+                        it alone. The new version is saved as <file>.upstream
+
+AFTER UPDATING
+--------------
+
+  1. Resolve any CONFLICT files, review any .upstream files, and delete the
+     .upstream files when done.
+
+  2. Commit the result. .ralph/.originals/ must be committed too: it is the
+     merge base for your next update.
+
+       git add .ralph/
+       git commit -m "chore: update ralph"
+
+  3. If you use the sandbox, run 'ralph sandbox up'. It rebuilds the base
+     image from the updated files. Generated sandbox files are never
+     updated; when a change needs them edited, 'ralph sandbox up' says so
+     (for example, the base image mapping covered in 'ralph help sandbox').
+
+Update ralph before you follow migration steps written for a newer version
+(for example, edits to docker-compose.yml). An older ralph does not know
+about them, and the sandbox build can fail.

@@ -8,3 +8,4 @@ Help Topics — run 'ralph help <topic>' for details.
   sandbox      Sandbox lifecycle: setup, daily workflow, troubleshooting
   align-specs  Updating target-state specs after process-spec migrations
   retro        Post-cycle retrospective: reviewing results and improving inputs
+  update       Updating ralph: what changes, conflicts, and what to do after

@@ -63,6 +63,7 @@ MANAGED_FILES=(
     lib/help/sandbox.txt
     lib/help/align-specs.txt
     lib/help/retro.txt
+    lib/help/update.txt
     README.md
     .gitignore
 )
@@ -105,6 +106,7 @@ declare -A SOURCE_PATHS=(
     [lib/help/sandbox.txt]="lib/help/sandbox.txt"
     [lib/help/align-specs.txt]="lib/help/align-specs.txt"
     [lib/help/retro.txt]="lib/help/retro.txt"
+    [lib/help/update.txt]="lib/help/update.txt"
     [README.md]="specs/overview.md"
     [.gitignore]=".gitignore"
 )

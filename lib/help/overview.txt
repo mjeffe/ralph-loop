@@ -42,6 +42,10 @@ MODES AT A GLANCE
   ralph sandbox <cmd>     Manage the Docker sandbox for isolated agent
                           execution (setup, up, down, reset, shell, status).
 
+  ralph update            Update this project's ralph to the latest upstream
+                          version, keeping your customizations. See
+                          'ralph help update'.
+
   ralph help [topic]      Show operational guidance (you are here).
 
 WHICH MODE DO I USE?
@@ -142,3 +146,6 @@ GETTING STARTED
   project root:
 
        ln -s .ralph/ralph ralph
+
+  Keep ralph current with 'ralph update', then commit the changes in
+  .ralph/. See 'ralph help update'.
