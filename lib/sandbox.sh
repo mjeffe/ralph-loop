@@ -280,6 +280,10 @@ sandbox_validate() {
         if ! grep -q 'stdin_open: true\|stdin_open:true' "$sandbox_dir/docker-compose.yml"; then
             failures+="[FAIL] docker-compose.yml missing stdin_open: true for app service"$'\n'
         fi
+        if ! sandbox_has_base_mapping "$sandbox_dir/docker-compose.yml"; then
+            failures+="[FAIL] docker-compose.yml missing additional_contexts mapping"
+            failures+=" ralph-sandbox-base: docker-image://\${SANDBOX_NAME:-project-sandbox}-base"$'\n'
+        fi
     fi
 
     # --- Cross-file: ports ---
@@ -336,9 +340,33 @@ sandbox_validate() {
     fi
 }
 
-# Build the ralph-sandbox-base image. The agent CLI baked into the base image is
-# determined by the configured agent's AGENT_INSTALL command (from
-# agents/${AGENT}.sh), injected as a Docker build arg. This keeps the base image
+# Project Dockerfiles say FROM ralph-sandbox-base. Docker image tags are global to
+# the daemon, so each project tags its base as ${SANDBOX_NAME}-base and its compose
+# file maps the ralph-sandbox-base name to that tag with a BuildKit named context
+# (#40). Without the mapping, the app image would build on another project's base.
+sandbox_has_base_mapping() {
+    grep -qE 'ralph-sandbox-base:[[:space:]]*"?docker-image://\$\{SANDBOX_NAME(:-[^}]*)?\}-base' "$1"
+}
+
+sandbox_require_base_mapping() {
+    local compose_file="$1"
+    sandbox_has_base_mapping "$compose_file" && return 0
+    cat >&2 <<EOF
+Error: $compose_file does not map ralph-sandbox-base to this project's base image.
+Each project now builds its own base image (see ralph issue #40). Add these lines
+under services.app.build in docker-compose.yml (requires Docker Compose 2.17+):
+
+      additional_contexts:
+        ralph-sandbox-base: docker-image://\${SANDBOX_NAME:-project-sandbox}-base
+
+Then run the command again.
+EOF
+    exit 1
+}
+
+# Build this project's base image, tagged ${SANDBOX_NAME}-base. The agent CLI baked
+# into the base image is determined by the configured agent's AGENT_INSTALL command
+# (from agents/${AGENT}.sh), injected as a Docker build arg. This keeps the base image
 # agent-agnostic: switching AGENT and rebuilding installs the matching CLI.
 # Falls back to the Dockerfile.base default (Amp) if no AGENT_INSTALL is defined.
 sandbox_build_base() {
@@ -361,7 +389,7 @@ sandbox_build_base() {
         build_args+=(--build-arg "AGENT_INSTALL=$AGENT_INSTALL")
     fi
 
-    docker build -t ralph-sandbox-base \
+    docker build -t "${SANDBOX_NAME}-base" \
         "${build_args[@]+"${build_args[@]}"}" \
         -f "$sandbox_dir/Dockerfile.base" \
         "$sandbox_dir/"
@@ -421,6 +449,9 @@ sandbox_setup() {
         echo "Run 'ralph sandbox setup' first (without --render-only)." >&2
         exit 1
     fi
+
+    # Resolve SANDBOX_NAME (the base image tag) before --force moves .env aside
+    sandbox_ensure_name
 
     # Handle existing sandbox files
     if [[ -f "$sandbox_dir/Dockerfile" ]]; then
@@ -590,6 +621,8 @@ sandbox_up() {
         exit 1
     fi
 
+    sandbox_require_base_mapping "$compose_file"
+
     # Auto-refresh base image, wait-for-db, and sandbox-preferences from managed
     # sources, injecting the configured agent's AGENT_INSTALL command. Docker
     # layer cache makes this instant when nothing has changed.
@@ -627,6 +660,8 @@ sandbox_reset() {
     if [[ "$reset_all" == true ]]; then
         echo "This will delete ALL sandbox volumes (codebase, database, cache, etc.)."
     else
+        sandbox_require_base_mapping "$compose_file"
+
         echo "This will delete the app codebase volume and re-clone from git."
         echo "Service volumes (database, cache, etc.) will be preserved."
     fi
@@ -637,6 +672,9 @@ sandbox_reset() {
             # Remove all containers and all volumes across every service
             docker compose -f "$compose_file" down -v
         else
+            # Rebuild this project's base first, so the app image below never builds on a
+            # stale base (and a failed base build happens before anything is deleted)
+            sandbox_build_base
             # Remove only the app container (a stopped container still holds its volumes and
             # Docker refuses to remove them), then its codebase volume if it exists
             local codebase_volume="${project_name}_sandbox-codebase"

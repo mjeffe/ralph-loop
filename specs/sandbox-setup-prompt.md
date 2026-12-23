@@ -180,8 +180,9 @@ as its `FROM` layer.
 ### Build Sequence
 
 The base image is built during `ralph sandbox setup` (before the agent runs)
-and auto-refreshed on every `ralph sandbox up`. Both paths call the shared
-`sandbox_build_base()` helper (in `lib/sandbox.sh`):
+and auto-refreshed on every `ralph sandbox up` and `ralph sandbox reset`
+(codebase only). All three paths call the shared `sandbox_build_base()` helper
+(in `lib/sandbox.sh`), which tags the image `${SANDBOX_NAME}-base`:
 
 ```bash
 sandbox_build_base() {
@@ -200,7 +201,7 @@ sandbox_build_base() {
     local build_args=()
     [[ -n "${AGENT_INSTALL:-}" ]] && build_args+=(--build-arg "AGENT_INSTALL=$AGENT_INSTALL")
 
-    docker build -t ralph-sandbox-base \
+    docker build -t "${SANDBOX_NAME}-base" \
         "${build_args[@]+"${build_args[@]}"}" \
         -f "$sandbox_dir/Dockerfile.base" \
         "$sandbox_dir/"
@@ -235,6 +236,33 @@ Auto-refreshing on every `ralph sandbox up` ensures that `ralph update`
 changes to the base image take effect without manual intervention. Docker
 layer cache makes the rebuild instant when neither the Dockerfile nor the
 `AGENT_INSTALL` arg has changed.
+
+**The base image tag is per project.** Docker image tags are global to the
+daemon, so a single shared tag would let one project's base (its preferences,
+agent CLI, or ralph version) overwrite another's, and a later app build in the
+first project would silently use it (#40). Each project therefore tags its base
+`${SANDBOX_NAME}-base` (`SANDBOX_NAME` is unique per checkout, see
+`sandbox-cli.md`). Generated Dockerfiles still say `FROM ralph-sandbox-base`;
+the generated `docker-compose.yml` maps that name to the project's tag with a
+BuildKit named context:
+
+```yaml
+    build:
+      context: .
+      dockerfile: Dockerfile
+      additional_contexts:
+        ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base
+```
+
+The mapping requires Docker Compose 2.17 or newer. Because Compose resolves it,
+builds outside ralph (`docker compose build`) also use the right base.
+`sandbox_up` and `sandbox_reset` (codebase only) call
+`sandbox_require_base_mapping`, which exits with instructions when the compose
+file lacks the mapping (sandboxes generated before this change). There is no
+fallback shared tag: without the mapping, `FROM ralph-sandbox-base` would not
+resolve to a local image, so the check fails fast with a clear message instead
+of a Docker pull error. `sandbox_setup` calls `sandbox_ensure_name` before it
+builds the base so the tag is known.
 
 The generated project Dockerfile references it:
 
@@ -512,6 +540,10 @@ generated files for structural correctness. Run automatically after Pass 2
 - WORKDIR is set
 - `sandbox-preferences.sh` is COPY'd and executed
 
+**Structural (docker-compose.yml):**
+- `additional_contexts` maps `ralph-sandbox-base` to
+  `docker-image://${SANDBOX_NAME...}-base` (`sandbox_has_base_mapping`)
+
 **Structural (entrypoint.sh):**
 - Starts with `#!/usr/bin/env bash` and `set -euo pipefail`
 - Contains git credential configuration
@@ -763,6 +795,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      additional_contexts:
+        ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base
     depends_on:
       db:
         condition: service_healthy
@@ -855,6 +889,7 @@ Docker Compose uses the project name to namespace **all** resources:
 | Containers | `{project}-{service}-1` | `foo-sandbox-a1b2c3d4-app-1` | `foo-sandbox-e5f67890-app-1` |
 | Volumes | `{project}_{volume}` | `foo-sandbox-a1b2c3d4_sandbox-codebase` | `foo-sandbox-e5f67890_sandbox-codebase` |
 | Networks | `{project}_default` | `foo-sandbox-a1b2c3d4_default` | `foo-sandbox-e5f67890_default` |
+| Base image (ralph, not Compose) | `${SANDBOX_NAME}-base` | `foo-sandbox-a1b2c3d4-base` | `foo-sandbox-e5f67890-base` |
 
 Service names (`app`, `db`, `mail`) are internal to each compose project —
 they do not collide across sandboxes. Each sandbox gets its own isolated
@@ -1277,6 +1312,9 @@ sandbox_setup() {
         echo "Run 'ralph sandbox setup' first (without --render-only)." >&2
         exit 1
     fi
+
+    # Resolve SANDBOX_NAME (the base image tag) before --force moves .env aside
+    sandbox_ensure_name
 
     # Handle existing sandbox files
     if [[ -f "$sandbox_dir/Dockerfile" ]]; then

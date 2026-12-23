@@ -146,6 +146,42 @@ DOCK
     assert_contains "mentions .env" ".env" "$output"
 }
 
+test_sandbox_up_requires_base_mapping() {
+    echo "--- sandbox_up: fails fast without the per-project base mapping (#40) ---"
+    local ralph_dir="$TMP_DIR/up_mapping/.ralph"
+    local calls="$TMP_DIR/up_mapping/calls"
+    mkdir -p "$ralph_dir/sandbox"
+    echo "SANDBOX_NAME=test" > "$ralph_dir/sandbox/.env"
+    printf 'services:\n  app:\n    build:\n      context: .\n' > "$ralph_dir/sandbox/docker-compose.yml"
+    run_up() {
+        rm -f "$calls"
+        SANDBOX_NAME=test RALPH_DIR="$ralph_dir" CALLS="$calls" bash -c "
+            source <(sed -n '/^sandbox_up()/,/^}/p; /^sandbox_ensure_name()/,/^}/p' \"$RALPH_DIR/lib/sandbox.sh\")
+            source <(sed -n '/^sandbox_has_base_mapping()/,/^}/p; /^sandbox_require_base_mapping()/,/^}/p' \
+                \"$RALPH_DIR/lib/sandbox.sh\")
+            sandbox_build_base() { echo build_base >> \"\$CALLS\"; }
+            docker() { echo \"docker \$*\" >> \"\$CALLS\"; }
+            sandbox_up" 2>&1
+    }
+
+    local output rc=0
+    output=$(run_up) || rc=$?
+    assert_eq "exits non-zero" "1" "$rc"
+    assert_contains "shows the lines to add" \
+        'ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base' "$output"
+    assert_eq "builds nothing" "false" "$( [[ -f "$calls" ]] && echo true || echo false )"
+
+    cat >> "$ralph_dir/sandbox/docker-compose.yml" <<'COMPOSE'
+      additional_contexts:
+        ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base
+COMPOSE
+    rc=0
+    output=$(run_up) || rc=$?
+    assert_eq "with mapping exits 0" "0" "$rc"
+    assert_eq "builds base, then app" "build_base|docker compose" \
+        "$(cut -d' ' -f1-2 "$calls" | paste -sd'|')"
+}
+
 test_sandbox_status_no_compose_file() {
     echo "--- sandbox_status: exits when no compose file ---"
     local sandbox_dir="$TMP_DIR/no_compose_status/.ralph/sandbox"
@@ -328,7 +364,7 @@ test_sandbox_validate_profile_invalid_json() {
 
 test_sandbox_validate_structural() {
     echo "--- sandbox_validate: structural checks ---"
-    source <(sed -n '/^sandbox_validate()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
+    source <(sed -n '/^sandbox_validate()/,/^}/p; /^sandbox_has_base_mapping()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
 
     local sdir="$TMP_DIR/sandbox_validate_test"
     mkdir -p "$sdir"
@@ -385,7 +421,7 @@ test_sandbox_setup_render_only_requires_profile() {
 
 test_sandbox_validate_entrypoint_structural() {
     echo "--- sandbox_validate: entrypoint structural checks ---"
-    source <(sed -n '/^sandbox_validate()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
+    source <(sed -n '/^sandbox_validate()/,/^}/p; /^sandbox_has_base_mapping()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
 
     local sdir="$TMP_DIR/sandbox_entrypoint_test"
     mkdir -p "$sdir"
@@ -419,7 +455,7 @@ ENTRY
 
 test_sandbox_validate_compose_structural() {
     echo "--- sandbox_validate: docker-compose.yml structural checks ---"
-    source <(sed -n '/^sandbox_validate()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
+    source <(sed -n '/^sandbox_validate()/,/^}/p; /^sandbox_has_base_mapping()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
 
     local sdir="$TMP_DIR/sandbox_compose_test"
     mkdir -p "$sdir"
@@ -456,13 +492,37 @@ COMPOSE
     assert_contains "catches missing env_file" "missing env_file" "$output"
     assert_contains "catches missing tty" "missing tty: true" "$output"
     assert_contains "catches missing stdin_open" "missing stdin_open: true" "$output"
+    assert_contains "catches missing base mapping" "missing additional_contexts mapping" "$output"
+
+    # A mapping to a fixed tag would still share one base across projects (#40)
+    cat > "$sdir/docker-compose.yml" <<'COMPOSE'
+services:
+  app:
+    build:
+      context: .
+      additional_contexts:
+        ralph-sandbox-base: docker-image://ralph-sandbox-base
+COMPOSE
+    output=$(sandbox_validate "$sdir")
+    assert_contains "rejects mapping to a shared tag" "missing additional_contexts mapping" "$output"
+
+    cat > "$sdir/docker-compose.yml" <<'COMPOSE'
+services:
+  app:
+    build:
+      context: .
+      additional_contexts:
+        ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base
+COMPOSE
+    output=$(sandbox_validate "$sdir")
+    assert_not_contains "accepts per-project mapping" "additional_contexts" "$output"
 
     rm -rf "$sdir"
 }
 
 test_sandbox_validate_cross_file_env_vars() {
     echo "--- sandbox_validate: cross-file env var checks ---"
-    source <(sed -n '/^sandbox_validate()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
+    source <(sed -n '/^sandbox_validate()/,/^}/p; /^sandbox_has_base_mapping()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
 
     local sdir="$TMP_DIR/sandbox_crossfile_test"
     mkdir -p "$sdir"
@@ -546,18 +606,28 @@ test_sandbox_name_defaults_to_app() {
 }
 
 test_sandbox_reset_recreates_codebase_volume() {
-    echo "--- sandbox_reset: removes the codebase volume, fails loudly when it cannot (#36) ---"
+    echo "--- sandbox_reset: rebuilds the base (#40), recreates the codebase volume (#36) ---"
     # Stub docker models the rule behind #36: a volume cannot be removed while any container
     # (running or stopped) references it. State is files in $state: app, holder, volume.
     local state="$TMP_DIR/reset_state"
     run_reset() (
         source <(sed -n '/^sandbox_reset()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
+        source <(sed -n '/^sandbox_has_base_mapping()/,/^}/p; /^sandbox_require_base_mapping()/,/^}/p' \
+            "$RALPH_DIR/lib/sandbox.sh")
+        RALPH_DIR="$state/ralph"
         sandbox_ensure_name() { :; }
+        # The app image must build on this project's freshly built base (#40)
+        sandbox_build_base() { touch "$state/base"; }
         docker() {
             case "$*" in
                 *" config --format json") echo '{"name":"proj"}' ;;
                 *" rm -sf app" | *" down -v") rm -f "$state/app" ;;
-                *" up -d --build app") [[ -f "$state/volume" ]] || echo fresh > "$state/volume"; touch "$state/app" ;;
+                *" up -d --build app")
+                    if [[ ! -f "$state/base" ]]; then
+                        echo "app built on a stale base" >&2
+                        return 1
+                    fi
+                    [[ -f "$state/volume" ]] || echo fresh > "$state/volume"; touch "$state/app" ;;
                 "volume inspect "*) [[ -f "$state/volume" ]] ;;
                 "volume rm proj_sandbox-codebase")
                     if [[ -f "$state/app" || -f "$state/holder" ]]; then
@@ -574,9 +644,19 @@ test_sandbox_reset_recreates_codebase_volume() {
     # Capture the exit code with set +e rather than `|| rc=$?`: bash ignores set -e inside
     # anything on the left of ||, which would hide the failure ralph relies on (it runs set -e).
     local output rc
-    capture_reset() { set +e; output=$(run_reset 2>&1); rc=$?; set -e; }
+    capture_reset() { rm -f "$state/base"; set +e; output=$(run_reset 2>&1); rc=$?; set -e; }
 
-    mkdir -p "$state" && touch "$state/app" && echo stale > "$state/volume"
+    mkdir -p "$state/ralph/sandbox" && touch "$state/app" && echo stale > "$state/volume"
+    printf 'services:\n  app:\n    build:\n      context: .\n' > "$state/ralph/sandbox/docker-compose.yml"
+    capture_reset
+    assert_ne "reset without base mapping exits non-zero" "0" "$rc"
+    assert_contains "reset without base mapping explains the fix" "additional_contexts" "$output"
+    assert_eq "reset without base mapping keeps the volume" "stale" "$(cat "$state/volume")"
+
+    cat >> "$state/ralph/sandbox/docker-compose.yml" <<'COMPOSE'
+      additional_contexts:
+        ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base
+COMPOSE
     capture_reset
     assert_eq "reset exits 0" "0" "$rc"
     assert_eq "codebase volume is recreated" "fresh" "$(cat "$state/volume")"
@@ -607,7 +687,7 @@ test_sandbox_help_has_docker_tips() {
 
 test_sandbox_validate_runtime_manager_refs() {
     echo "--- sandbox_validate: unprovisioned runtime manager checks ---"
-    source <(sed -n '/^sandbox_validate()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
+    source <(sed -n '/^sandbox_validate()/,/^}/p; /^sandbox_has_base_mapping()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
 
     local sdir="$TMP_DIR/sandbox_rtmgr_test"
     mkdir -p "$sdir"
@@ -686,11 +766,13 @@ test_sandbox_agent_configurable_base_install() {
     assert_eq "sandbox_build_base passes AGENT_INSTALL build arg" "1" \
         "$(grep -qE -- '--build-arg "AGENT_INSTALL=\$AGENT_INSTALL"' "$RALPH_DIR/lib/sandbox.sh" && echo 1 || echo 0)"
 
-    # Both build paths (setup, up) route through the helper
-    assert_eq "setup and up call sandbox_build_base" "2" \
+    # Every build path (setup, up, reset) routes through the helper
+    assert_eq "setup, up, and reset call sandbox_build_base" "3" \
         "$(grep -cE '^[[:space:]]*sandbox_build_base$' "$RALPH_DIR/lib/sandbox.sh")"
-    # The only base-image docker build is the one inside the helper
-    assert_eq "single ralph-sandbox-base docker build (in helper)" "1" \
+    # The only base-image docker build is the one inside the helper, tagged per project (#40)
+    assert_eq "single per-project base docker build (in helper)" "1" \
+        "$(grep -cE 'docker build -t "\$\{SANDBOX_NAME\}-base"' "$RALPH_DIR/lib/sandbox.sh")"
+    assert_eq "no shared ralph-sandbox-base tag" "0" \
         "$(grep -cE 'docker build -t ralph-sandbox-base' "$RALPH_DIR/lib/sandbox.sh")"
 }
 

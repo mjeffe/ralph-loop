@@ -254,6 +254,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      additional_contexts:
+        ralph-sandbox-base: docker-image://${SANDBOX_NAME:-project-sandbox}-base
     depends_on:
       <service>:
         condition: service_healthy   # for services with healthchecks (DB)
@@ -311,6 +313,10 @@ volumes:
 Key points:
 - `name: ${SANDBOX_NAME:-project-sandbox}` — use this literal string. Compose
   resolves the env var at runtime.
+- `additional_contexts` maps `ralph-sandbox-base` to
+  `docker-image://${SANDBOX_NAME:-project-sandbox}-base`. Use this literal
+  line. Ralph tags each project's base image as `<SANDBOX_NAME>-base`, so the
+  Dockerfile's `FROM ralph-sandbox-base` builds on this project's own base.
 - **Environment uses list syntax**, never map syntax. Quote any entry whose
   value contains a colon (see Appendix B). For secret vars that come from
   `env_file` or the host environment, use **pass-through syntax** (bare name,
@@ -393,6 +399,7 @@ Before finishing, verify:
 - [ ] No app-config vars (`DB_*`, `MAIL_*`, etc.) in docker-compose.yml environment
 - [ ] Environment uses list syntax in docker-compose.yml, not map syntax
 - [ ] Named volumes only — no bind mounts
+- [ ] App service `build` maps `ralph-sandbox-base` with `additional_contexts`
 - [ ] `depends_on` with `condition: service_healthy` for DB services
 - [ ] `env_file` with `required: false`
 - [ ] Ports in Dockerfile EXPOSE match compose port mappings

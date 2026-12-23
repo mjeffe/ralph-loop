@@ -204,7 +204,8 @@ Setup uses a multi-pass pipeline to generate sandbox files:
 
 1. **Base image build** — ralph copies `Dockerfile.base` and
    `sandbox-preferences.sh` into the sandbox build context, then builds the
-   `ralph-sandbox-base` image (deterministic, no LLM involved).
+   project's base image, tagged `${SANDBOX_NAME}-base` (deterministic, no LLM
+   involved). See "The base image tag is per project" in `sandbox-setup-prompt.md`.
 2. **Analyze pass** — the agent scans the project and produces
    `sandbox/project-profile.json` with stack metadata (skipped with
    `--render-only`).
@@ -246,12 +247,14 @@ sandbox_up() {
         exit 1
     fi
 
-    # Auto-refresh base image, wait-for-db, and sandbox-preferences from managed sources.
-    # Docker layer cache makes this instant when nothing has changed.
-    cp "$RALPH_DIR/prompts/templates/Dockerfile.base" "$RALPH_DIR/sandbox/Dockerfile.base"
-    cp "$RALPH_DIR/prompts/templates/wait-for-db" "$RALPH_DIR/sandbox/wait-for-db"
-    cp "$RALPH_DIR/sandbox-preferences.sh" "$RALPH_DIR/sandbox/sandbox-preferences.sh"
-    docker build -t ralph-sandbox-base -f "$RALPH_DIR/sandbox/Dockerfile.base" "$RALPH_DIR/sandbox/"
+    # Fail fast, with the two lines to add, when docker-compose.yml predates
+    # per-project base tags (#40)
+    sandbox_require_base_mapping "$compose_file"
+
+    # Auto-refresh base image, wait-for-db, and sandbox-preferences from managed
+    # sources, injecting the configured agent's AGENT_INSTALL command. Docker
+    # layer cache makes this instant when nothing has changed.
+    sandbox_build_base
 
     docker compose -f "$compose_file" up -d --build "$@"
     echo ""
@@ -296,6 +299,11 @@ git on next start) but preserves service volumes (database, cache, etc.). With
 `--all`, removes all volumes across all services. The user is prompted for
 confirmation.
 
+The default path rebuilds the app image, so it first checks the base mapping and
+rebuilds the project's base with `sandbox_build_base`, the same as `sandbox up`.
+Without the rebuild, the app image would build on whatever base image was last
+tagged (#40).
+
 ```bash
 sandbox_reset() {
     local compose_file="$RALPH_DIR/sandbox/docker-compose.yml"
@@ -317,6 +325,8 @@ sandbox_reset() {
     if [[ "$reset_all" == true ]]; then
         echo "This will delete ALL sandbox volumes (codebase, database, cache, etc.)."
     else
+        sandbox_require_base_mapping "$compose_file"
+
         echo "This will delete the app codebase volume and re-clone from git."
         echo "Service volumes (database, cache, etc.) will be preserved."
     fi
@@ -327,6 +337,9 @@ sandbox_reset() {
             # Remove all containers and all volumes across every service
             docker compose -f "$compose_file" down -v
         else
+            # Rebuild this project's base first, so the app image below never builds on a
+            # stale base (and a failed base build happens before anything is deleted)
+            sandbox_build_base
             # Remove only the app container (a stopped container still holds its volumes and
             # Docker refuses to remove them), then its codebase volume if it exists
             local codebase_volume="${project_name}_sandbox-codebase"

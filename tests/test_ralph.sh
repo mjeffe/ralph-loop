@@ -147,6 +147,7 @@ run_sandbox_tests() {
     test_sandbox_ensure_name_writes_back_to_env
     test_sandbox_up_no_compose_file
     test_sandbox_up_no_env_file
+    test_sandbox_up_requires_base_mapping
     test_sandbox_status_no_compose_file
     test_sandbox_setup_unknown_flag
     test_sandbox_setup_render_only_without_profile
