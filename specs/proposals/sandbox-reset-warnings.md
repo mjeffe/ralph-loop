@@ -45,7 +45,9 @@ A user reading that wouldn't necessarily realize their session logs (which live 
 
 2. **Detect uncommitted/unpushed work** inside the sandbox before destroying the volume (e.g.,
    `git status --porcelain` and `git log @{u}..` in the app container) and surface it in the
-   prompt so the user can bail out and commit first.
+   prompt so the user can bail out and commit first. `proposals/sandbox-destroy.md` needs the
+   same check and specifies how to run it when the sandbox is stopped (a throwaway container
+   from the app image with the codebase volume mounted); build one helper for both.
 
 ### Optional (Nice-to-Have)
 
