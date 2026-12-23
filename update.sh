@@ -298,11 +298,14 @@ main() {
 
             if [[ -f "$originals_file" ]]; then
                 # Three-way merge: ours (user's file), base (originals), theirs (upstream)
-                # git merge-file modifies the first arg in place; work on a copy
+                # git merge-file modifies the first arg in place; work on a copy. The labels
+                # name each side in the conflict markers instead of the temp file paths.
                 local merge_tmp="$TMP_DIR/merge_${file//\//_}"
                 cp "$local_file" "$merge_tmp"
                 local merge_rc=0
-                git merge-file "$merge_tmp" "$originals_file" "$upstream_tmp" || merge_rc=$?
+                git merge-file -L "yours: $RALPH_DIR/$file" -L "original" \
+                    -L "upstream $latest_version: $RALPH_DIR/$file" \
+                    "$merge_tmp" "$originals_file" "$upstream_tmp" || merge_rc=$?
 
                 if [[ "$merge_rc" -eq 0 ]]; then
                     # Clean merge

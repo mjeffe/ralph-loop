@@ -210,7 +210,8 @@ When a file has been modified by the user (checksum differs from manifest), the 
 attempts a three-way merge using `git merge-file`:
 
 ```bash
-git merge-file <user's file> <originals copy> <new upstream>
+git merge-file -L "yours: .ralph/<file>" -L "original" -L "upstream <version>: .ralph/<file>" \
+    <user's file> <originals copy> <new upstream>
 ```
 
 This uses the standard "ours / base / theirs" model:
@@ -221,7 +222,17 @@ This uses the standard "ours / base / theirs" model:
 `git merge-file` modifies the first argument in place. On success (exit code 0), the merge
 was clean and the file now contains both the user's customizations and the upstream changes.
 On conflict (exit code > 0), the file contains standard conflict markers that the user must
-resolve manually.
+resolve manually. The `-L` labels name each side in the markers, so the user can tell which is
+theirs without comparing against `<file>.upstream` (the merge runs on temp copies, so without
+labels the markers would show meaningless temp file paths):
+
+```
+<<<<<<< yours: .ralph/config
+...the user's lines...
+=======
+...the new upstream lines...
+>>>>>>> upstream da21e9d: .ralph/config
+```
 
 ### Fallback
 

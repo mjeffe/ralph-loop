@@ -353,10 +353,9 @@ sandbox_require_base_mapping() {
     sandbox_has_base_mapping "$compose_file" && return 0
     cat >&2 <<EOF
 Error: $compose_file does not map ralph-sandbox-base to this project's base image.
-Each project now builds its own base image (see ralph issue #40). Edit that file
-(ralph's sandbox compose file, not your project's own docker-compose.yml) and add
-the two additional_contexts lines to the app service's build section
-(requires Docker Compose 2.17+):
+Each project now builds its own base image (see ralph issue #40). Edit
+.ralph/sandbox/docker-compose.yml and add the two additional_contexts lines to the
+app service's build section (requires Docker Compose 2.17+):
 
   services:
     app:

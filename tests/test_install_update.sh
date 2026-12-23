@@ -89,6 +89,47 @@ EOF
     assert_ne "failed update exits non-zero" "0" "$rc"
 }
 
+test_updater_conflict_markers_name_each_side() {
+    echo "--- update.sh conflict markers label yours and upstream ---"
+    local target="$TMP_DIR/conflict_labels" bin="$TMP_DIR/conflict_labels_bin" real_git
+    real_git=$(command -v git)
+    mkdir -p "$target" "$bin"
+    git -C "$target" init -q
+    git -C "$target" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+
+    # Stub curl serves raw GitHub URLs from this checkout; stub git answers ls-remote offline
+    cat > "$bin/curl" <<EOF
+#!/bin/bash
+out="" url=""
+while [[ \$# -gt 0 ]]; do case "\$1" in -o) out="\$2"; shift 2 ;; -*) shift ;; *) url="\$1"; shift ;; esac; done
+[[ "\$url" == https://api.github.com* ]] && exit 0
+cp "$RALPH_DIR/\${url#https://raw.githubusercontent.com/mjeffe/ralph-loop/main/}" "\$out"
+EOF
+    cat > "$bin/git" <<EOF
+#!/bin/bash
+if [[ "\$1" == ls-remote ]]; then echo "abcdef0123456789  HEAD"; else exec "$real_git" "\$@"; fi
+EOF
+    chmod +x "$bin/curl" "$bin/git"
+    (cd "$target" && PATH="$bin:$PATH" bash < "$RALPH_DIR/install.sh" >/dev/null)
+
+    # Original, user, and upstream all differ on config's first line -> conflict
+    local upstream_line
+    upstream_line=$(head -1 "$RALPH_DIR/config")
+    sed -i '1s/.*/# ORIGINAL LINE/' "$target/.ralph/.originals/config"
+    sed -i '1s/.*/# USER LINE/' "$target/.ralph/config"
+    echo "0000000" > "$target/.ralph/.version"
+
+    local output
+    output=$(cd "$target" && PATH="$bin:$PATH" bash < "$RALPH_DIR/update.sh" 2>&1)
+    assert_contains "update reports the conflict" "config" "$output"
+
+    local config="$target/.ralph/config"
+    assert_eq "yours side holds the user's line" "# USER LINE" \
+        "$(sed -n '/^<<<<<<< yours: .ralph\/config$/,/^=======$/p' "$config" | sed '1d;$d')"
+    assert_eq "upstream side holds upstream's line" "$upstream_line" \
+        "$(sed -n '/^=======$/,/^>>>>>>> upstream abcdef0: .ralph\/config$/p' "$config" | sed '1d;$d')"
+}
+
 test_updater_three_way_merge_clean() {
     echo "--- Three-way merge: clean merge ---"
     # Simulate: originals has base, user modified one section, upstream modified another

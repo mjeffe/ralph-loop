@@ -42,7 +42,10 @@ Each changed file prints a status line:
   done (new file)       Added by this version
   CONFLICT              Your edits and the upstream changes overlap. The file
                         now has git-style conflict markers, and the clean
-                        upstream version is saved next to it as <file>.upstream
+                        upstream version is saved next to it as <file>.upstream.
+                        Your version sits between "<<<<<<< yours" and
+                        "=======", the upstream version between "=======" and
+                        ">>>>>>> upstream <version>"
   SKIPPED (...)         Ralph had no merge base for your edited file and left
                         it alone. The new version is saved as <file>.upstream
 
