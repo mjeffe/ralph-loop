@@ -642,6 +642,9 @@ case "$MODE" in
     update)
         echo "Fetching update script from GitHub..."
         curl -sSL https://raw.githubusercontent.com/mjeffe/ralph-loop/main/update.sh | bash
+        # The update just replaced this script. Bash reads a script as it runs it, so exit before
+        # it reads past this case statement into the new file at the old file's byte offset.
+        exit 0
         ;;
 
     sandbox)

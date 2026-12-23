@@ -26,6 +26,11 @@ curl -sSL https://raw.githubusercontent.com/mjeffe/ralph-loop/main/update.sh | b
 This ensures the update logic is always current — the local ralph script only needs to know
 how to fetch and run it.
 
+The `update` branch must `exit` right after the update script returns. The update replaces the
+running `ralph` script, and bash reads a script as it executes it, so without the exit bash
+would continue reading the new file at the old file's byte offset and run whatever lines it
+lands on (once seen as `SPEC_COUNT: unbound variable` at the end of an update).
+
 ## Version Tracking
 
 Ralph tracks the upstream commit it was installed or last updated from using a git commit hash

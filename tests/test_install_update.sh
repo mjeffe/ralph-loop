@@ -63,6 +63,32 @@ EOF
     assert_eq "no manifest after failure" "false" "$( [[ -e "$target/.ralph/.manifest" ]] && echo true || echo false )"
 }
 
+test_update_mode_stops_after_replacing_itself() {
+    echo "--- ralph update exits before running the new ralph it just wrote ---"
+    # Stub curl serves an update script that rewrites .ralph/ralph the way update.sh can: same
+    # start, more lines. Bash keeps reading the running script at its old offset, so without an
+    # exit in the update branch it runs the appended line.
+    loop_setup update-self
+    local bin="$LOOP_DIR/bin"
+    mkdir -p "$bin"
+    cat > "$bin/curl" <<'EOF'
+#!/bin/bash
+echo 'echo "echo RAN_PAST_END" >> .ralph/ralph; echo updated'
+echo "${STUB_UPDATE_EXIT:-}"
+EOF
+    chmod +x "$bin/curl"
+
+    local output rc=0
+    output=$(cd "$LOOP_DIR/project" && PATH="$bin:$PATH" .ralph/ralph update 2>&1) || rc=$?
+    assert_eq "update exits 0" "0" "$rc"
+    assert_contains "update script ran" "updated" "$output"
+    assert_not_contains "new ralph lines did not run" "RAN_PAST_END" "$output"
+
+    rc=0
+    output=$(cd "$LOOP_DIR/project" && PATH="$bin:$PATH" STUB_UPDATE_EXIT="exit 3" .ralph/ralph update 2>&1) || rc=$?
+    assert_ne "failed update exits non-zero" "0" "$rc"
+}
+
 test_updater_three_way_merge_clean() {
     echo "--- Three-way merge: clean merge ---"
     # Simulate: originals has base, user modified one section, upstream modified another
