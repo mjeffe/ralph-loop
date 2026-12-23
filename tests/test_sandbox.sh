@@ -159,6 +159,7 @@ test_sandbox_up_requires_base_mapping() {
             source <(sed -n '/^sandbox_up()/,/^}/p; /^sandbox_ensure_name()/,/^}/p' \"$RALPH_DIR/lib/sandbox.sh\")
             source <(sed -n '/^sandbox_has_base_mapping()/,/^}/p; /^sandbox_require_base_mapping()/,/^}/p' \
                 \"$RALPH_DIR/lib/sandbox.sh\")
+            sandbox_check_ports() { :; }
             sandbox_build_base() { echo build_base >> \"\$CALLS\"; }
             docker() { echo \"docker \$*\" >> \"\$CALLS\"; }
             sandbox_up" 2>&1
@@ -180,6 +181,47 @@ COMPOSE
     assert_eq "with mapping exits 0" "0" "$rc"
     assert_eq "builds base, then app" "build_base|docker compose" \
         "$(cut -d' ' -f1-2 "$calls" | paste -sd'|')"
+}
+
+test_sandbox_check_ports() {
+    echo "--- sandbox_check_ports: names the container and project holding a host port ---"
+    # Stub docker: this sandbox (project "tpv-sb") publishes 80 and 5433. docker ps lists, as
+    # name|project|working_dir|ports, the containers in $TMP_DIR/ps_lines.
+    local ps_lines="$TMP_DIR/ps_lines"
+    run_check() (
+        source <(sed -n '/^sandbox_check_ports()/,/^}/p' "$RALPH_DIR/lib/sandbox.sh")
+        docker() {
+            case "$1" in
+                compose) echo '{"name":"tpv-sb","services":{"app":{"ports":[{"published":"80"}]},
+                    "db":{"ports":[{"published":"5433"}]},"mail":{}}}' ;;
+                ps) cat "$ps_lines" ;;
+            esac
+        }
+        sandbox_check_ports compose.yml
+    )
+    local output rc
+
+    # Own containers already hold the ports (re-running up) and an unrelated 8080 is taken
+    printf '%s|%s|%s|%s\n' \
+        tpv-sb-app-1 tpv-sb /src/tpv/.ralph/sandbox "0.0.0.0:80->8000/tcp, [::]:80->8000/tcp" \
+        tpv-sb-db-1 tpv-sb /src/tpv/.ralph/sandbox "0.0.0.0:5433->5432/tcp" \
+        other-web-1 other /src/other "0.0.0.0:8080->80/tcp, 0.0.0.0:15433->5432/tcp" > "$ps_lines"
+    rc=0; output=$(run_check 2>&1) || rc=$?
+    assert_eq "own containers and other ports pass" "0" "$rc"
+    assert_eq "no message when ports are free" "" "$output"
+
+    # Another ralph sandbox holds 80 (on IPv4 and IPv6); a plain container holds 5433
+    printf '%s|%s|%s|%s\n' \
+        perkins-sb-app-1 perkins-sb /src/perkins-he/.ralph/sandbox "0.0.0.0:80->80/tcp, [::]:80->80/tcp" \
+        stray-pg "" "" "0.0.0.0:5433->5432/tcp" > "$ps_lines"
+    rc=0; output=$(run_check 2>&1) || rc=$?
+    assert_eq "conflict exits 1" "1" "$rc"
+    assert_contains "names container and project" \
+        "port 80 is in use by container perkins-sb-app-1 (project /src/perkins-he)" "$output"
+    assert_eq "reports each port once" "1" "$(grep -c 'port 80 ' <<< "$output")"
+    assert_contains "names a non-Compose container" "port 5433 is in use by container stray-pg" "$output"
+    assert_not_contains "no project for a non-Compose container" "stray-pg (project" "$output"
+    assert_contains "says how to fix" "ralph sandbox stop" "$output"
 }
 
 test_sandbox_status_no_compose_file() {

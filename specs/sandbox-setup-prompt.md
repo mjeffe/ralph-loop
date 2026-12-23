@@ -899,7 +899,9 @@ another's.
 **Port collisions** are the one resource not namespaced by Compose. Two
 sandboxes cannot bind the same host port. The `.env` file provides port
 override variables (`SANDBOX_HTTP_PORT`, `SANDBOX_DB_PORT`, etc.) so the
-user can remap ports per checkout.
+user can remap ports per checkout. Running one sandbox at a time on the same
+ports is also supported: `sandbox up` checks for collisions before building
+(`sandbox_check_ports`, see `sandbox-cli.md`).
 
 ### 4. .env.example
 

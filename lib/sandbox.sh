@@ -370,6 +370,42 @@ EOF
     exit 1
 }
 
+# Host ports are global to the Docker host, so another project's running sandbox can hold a
+# port this one publishes (commonly 80). Catch that before the image build, which can take
+# minutes, instead of at container start. Names the container and, for Compose containers,
+# the project directory it was started from. Ports held by non-Docker processes are not checked.
+sandbox_check_ports() {
+    local compose_file="$1" config project ports
+    config=$(docker compose -f "$compose_file" config --format json 2>/dev/null) || return 0
+    project=$(jq -r '.name // empty' <<<"$config")
+    ports=$(jq -r '.services[].ports[]?.published // empty' <<<"$config" | sort -u)
+    [[ -n "$ports" ]] || return 0
+
+    local conflicts="" name owner dir published port
+    # '|' separates fields: with tabs, read would merge the empty label fields of a non-Compose
+    # container
+    while IFS='|' read -r name owner dir published; do
+        [[ -n "$owner" && "$owner" == "$project" ]] && continue
+        for port in $ports; do
+            if [[ "$published" == *":${port}->"* ]]; then
+                conflicts+="  port $port is in use by container $name"
+                [[ -n "$dir" ]] && conflicts+=" (project ${dir%/.ralph/sandbox})"
+                conflicts+=$'\n'
+            fi
+        done
+    done < <(docker ps --format \
+        '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}|{{.Ports}}')
+
+    [[ -n "$conflicts" ]] || return 0
+    {
+        echo "Error: host ports this sandbox publishes are already in use:"
+        echo -n "$conflicts"
+        echo "Stop that container first (for another ralph sandbox, run 'ralph sandbox stop' in"
+        echo "its project), or set different ports in .ralph/sandbox/.env."
+    } >&2
+    exit 1
+}
+
 # Build this project's base image, tagged ${SANDBOX_NAME}-base. The agent CLI baked
 # into the base image is determined by the configured agent's AGENT_INSTALL command
 # (from agents/${AGENT}.sh), injected as a Docker build arg. This keeps the base image
@@ -628,6 +664,7 @@ sandbox_up() {
     fi
 
     sandbox_require_base_mapping "$compose_file"
+    sandbox_check_ports "$compose_file"
 
     # Auto-refresh base image, wait-for-db, and sandbox-preferences from managed
     # sources, injecting the configured agent's AGENT_INSTALL command. Docker

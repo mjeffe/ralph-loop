@@ -250,6 +250,9 @@ sandbox_up() {
     # Fail fast, with the two lines to add, when docker-compose.yml predates
     # per-project base tags (#40)
     sandbox_require_base_mapping "$compose_file"
+    # Fail before the image build when another project's running container holds a host
+    # port this sandbox publishes, naming the container and its project directory
+    sandbox_check_ports "$compose_file"
 
     # Auto-refresh base image, wait-for-db, and sandbox-preferences from managed
     # sources, injecting the configured agent's AGENT_INSTALL command. Docker
@@ -262,6 +265,25 @@ sandbox_up() {
     echo "Use 'ralph sandbox shell' to connect once ready."
 }
 ```
+
+### Host port preflight
+
+Host ports are global to the Docker host, and a common setup runs every project's
+sandbox on the same ports (e.g. 80), one at a time. Without a check, forgetting to stop
+the previous sandbox only shows up as Docker's "port is already allocated" error after
+the image build, which can take minutes. `sandbox_check_ports` runs before any build:
+
+- Reads the published host ports from `docker compose config --format json`
+- Lists running containers with `docker ps`, including the Compose project and
+  working-directory labels (fields separated by `|`, since empty labels would collapse
+  with tab separators)
+- Skips containers of this sandbox's own Compose project (re-running `up` is fine)
+- For each port held by another container, prints the container name and, for Compose
+  containers, the project directory (the working directory without `/.ralph/sandbox`),
+  then exits 1 with advice to run `ralph sandbox stop` in that project or set different
+  ports in `.ralph/sandbox/.env`
+
+Ports held by non-Docker processes are not checked; Docker still reports those at start.
 
 ## `ralph sandbox stop`
 
