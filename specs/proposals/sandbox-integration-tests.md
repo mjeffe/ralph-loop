@@ -11,7 +11,7 @@ Add two levels of automated sandbox testing to catch regressions without requiri
 
 ### 1. Entrypoint Snippet Tests
 
-Add `tests/test_sandbox_snippets.sh` that runs the "use exact" entrypoint snippets from prompt appendices inside `docker run --user ralph ralph-sandbox-base` to catch runtime failures (e.g., `su - ralph` hanging). No agent invocation, just Docker + bash.
+Add `tests/test_sandbox_snippets.sh` that runs the "use exact" entrypoint snippets from prompt appendices inside `docker run --user ralph <SANDBOX_NAME>-base` (the per-project base image) to catch runtime failures (e.g., `su - ralph` hanging). No agent invocation, just Docker + bash.
 
 ### 2. Smoke Test with Fixture
 

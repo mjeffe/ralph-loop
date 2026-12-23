@@ -170,7 +170,17 @@ Cover:
   the container, tail logs, exec commands, inspect stats.
 - Troubleshooting: the base image is auto-refreshed on `ralph sandbox up`,
   so changes from `ralph update` take effect automatically — no manual
-  image rebuild needed
+  image rebuild needed. `ralph update` never changes generated sandbox files
+  (point to `ralph help update`)
+- Troubleshooting: the "does not map ralph-sandbox-base" error from sandboxes
+  generated before per-project base images (#40): run `ralph update` first, then
+  add the two `additional_contexts` lines to `.ralph/sandbox/docker-compose.yml`
+  by hand rather than regenerating; remove the old shared `ralph-sandbox-base`
+  image once every project is migrated
+- Troubleshooting: port conflicts. `ralph sandbox up` checks host ports before
+  building and names the container and project holding one; either stop the
+  other sandbox first (keeping every project on the same ports) or set alternate
+  ports in `.ralph/sandbox/.env`
 
 The troubleshooting section should include an entry like:
 

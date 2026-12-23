@@ -96,8 +96,9 @@ RESETTING THE SANDBOX
   and re-runs migrations — a fresh working state from the same config.
 
   Use "reset" when the codebase is corrupted but database data is fine.
-  Use "reset --all" for a complete clean-room rebuild — all volumes are
-  deleted and everything is reconstructed from scratch.
+  Use "reset --all" for a complete clean-room rebuild. It removes all
+  containers and volumes and stops there; run "ralph sandbox up" to
+  reconstruct everything from scratch.
 
 RESETTING VS REGENERATING
 -------------------------

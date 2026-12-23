@@ -160,7 +160,7 @@ ralph sandbox setup [--force] [--render-only]  Generate sandbox files
 ralph sandbox up               Start the sandbox container (build if needed)
 ralph sandbox stop             Stop the sandbox container (preserves container state)
 ralph sandbox reset            Re-clone codebase (preserves database volumes)
-ralph sandbox reset --all      Delete all volumes (codebase + database) and restart
+ralph sandbox reset --all      Remove all containers and volumes (codebase + database); run up to rebuild
 ralph sandbox shell            Open a bash shell inside the container
 ralph sandbox status           Show sandbox container status and service health
 ralph sandbox name [service]   Print the resolved container name for a service (default: app)
@@ -318,8 +318,8 @@ sandbox_stop() {
 
 By default, removes the codebase volume on the `app` service only (re-clone from
 git on next start) but preserves service volumes (database, cache, etc.). With
-`--all`, removes all volumes across all services. The user is prompted for
-confirmation.
+`--all`, removes all containers and all volumes across all services and does not restart
+anything; the next `ralph sandbox up` recreates them. The user is prompted for confirmation.
 
 The default path rebuilds the app image, so it first checks the base mapping and
 rebuilds the project's base with `sandbox_build_base`, the same as `sandbox up`.
